@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import {
   parseYesNo, parseNumber, parseDigits, parseMonth, rankChoices, parsePick,
-  cleanText, detectCommand, detectIntent, detectFaq, isUnclear, speakDigits, mask, normalize,
+  cleanText, detectCommand, detectIntent, detectFaq, detectSkip, isUnclear, speakDigits, mask, normalize,
 } from '../public/js/nlu.js';
 import { DISTRICTS } from '../public/js/data/districts.js';
 import { BANKS } from '../public/js/data/banks.js';
@@ -82,6 +82,12 @@ test('intent status', () => assert.equal(detectIntent('मेरा पैसा
 test('intent form', () => assert.equal(detectIntent('नया फॉर्म भरना है'), 'form'));
 test('faq money', () => assert.ok(detectFaq('पैसा कब आएगा')));
 test('faq needs a question', () => assert.equal(detectFaq('पैसा'), null));
+
+// Skip phrases from real testing
+test('skip: will fill myself', () => assert.equal(detectSkip('मैं अपना आधार खुद भर लूंगा'), true));
+test('skip: later', () => assert.equal(detectSkip('बाद में बताऊंगी'), true));
+test('skip: not a name', () => assert.equal(detectSkip('सुनीता देवी'), false));
+test('skip: dont know is not skip', () => assert.equal(detectSkip('पता नहीं'), false));
 
 // Unclear speech
 test('unclear empty', () => assert.equal(isUnclear([]), true));

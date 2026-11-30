@@ -4,6 +4,19 @@
 
 const SR = typeof window !== 'undefined' && (window.SpeechRecognition || window.webkitSpeechRecognition);
 
+/** Android Chrome sometimes re-sends a growing version of the last piece ("98", then "98 76").
+ *  Keep only the longer one. Identical pieces are kept: "1234 5678 1234 5678" is a real number. */
+function dedupePieces(list) {
+  const squash = (s) => s.replace(/\s/g, '');
+  const out = [];
+  for (const s of list) {
+    const last = out[out.length - 1];
+    if (last && squash(s).length > squash(last).length && squash(s).startsWith(squash(last))) out[out.length - 1] = s;
+    else out.push(s);
+  }
+  return out;
+}
+
 export class BrowserSpeech {
   constructor({ lang = 'hi-IN', rate = 0.9 } = {}) {
     this.lang = lang;
@@ -64,7 +77,12 @@ export class BrowserSpeech {
    *   { status: 'ok', alternatives: [{ transcript, confidence }] }
    *   { status: 'silence' } | { status: 'error', error } | { status: 'aborted' }
    */
-  listen({ timeoutMs = 8000, onInterim = () => {} } = {}) {
+  /**
+   * Long mode (for numbers said digit by digit): keeps listening through short pauses
+   * and joins the pieces, until she is quiet for `endSilenceMs` or `isComplete(text)`
+   * says enough digits have arrived. Fixes the browser cutting her off mid-number.
+   */
+  listen({ timeoutMs = 8000, onInterim = () => {}, long = false, endSilenceMs = 2500, isComplete = () => false, maxMs = 30000 } = {}) {
     return new Promise((resolve) => {
       if (!SR) return resolve({ status: 'error', error: 'not-supported' });
       const rec = new SR();
@@ -72,35 +90,69 @@ export class BrowserSpeech {
       rec.lang = this.lang;
       rec.interimResults = true;
       rec.maxAlternatives = 3;
-      rec.continuous = false;
+      rec.continuous = long;
 
       let settled = false;
       let heardSomething = false;
+      let earlier = []; // finished pieces from previous recognition sessions (long mode)
+      let pieces = [];  // all finished pieces so far
+      let quietTimer = null;
+      const joined = () => pieces.join(' ').replace(/\s+/g, ' ').trim();
+
       const settle = (value) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
+        clearTimeout(maxTimer);
+        clearTimeout(quietTimer);
         this.rec = null;
         try { rec.abort(); } catch { /* already stopped */ }
         resolve(value);
       };
-      // Our own silence timer: if nothing is said in time, treat it as silence.
+      const finishLong = () => settle(joined()
+        ? { status: 'ok', alternatives: [{ transcript: joined(), confidence: 0 }] }
+        : { status: 'silence' });
+
+      // Nothing said at all within the time limit: silence.
       const timer = setTimeout(() => { if (!heardSomething) settle({ status: 'silence' }); }, timeoutMs);
+      const maxTimer = setTimeout(() => (long ? finishLong() : settle({ status: 'silence' })), maxMs);
 
       rec.onresult = (e) => {
         heardSomething = true;
-        const result = e.results[e.results.length - 1];
-        if (!result.isFinal) { onInterim(result[0].transcript); return; }
-        const alternatives = Array.from(result).map((a) => ({ transcript: a.transcript.trim(), confidence: a.confidence }));
-        settle({ status: 'ok', alternatives });
+        if (!long) {
+          const result = e.results[e.results.length - 1];
+          if (!result.isFinal) { onInterim(result[0].transcript); return; }
+          const alternatives = Array.from(result).map((a) => ({ transcript: a.transcript.trim(), confidence: a.confidence }));
+          settle({ status: 'ok', alternatives });
+          return;
+        }
+        let finals = [];
+        let interim = '';
+        for (let i = 0; i < e.results.length; i++) {
+          const r = e.results[i];
+          if (r.isFinal) finals.push(r[0].transcript.trim());
+          else interim += ` ${r[0].transcript}`;
+        }
+        pieces = [...earlier, ...dedupePieces(finals)];
+        onInterim(`${joined()} ${interim}`.trim());
+        if (isComplete(joined())) { finishLong(); return; }
+        clearTimeout(quietTimer);
+        quietTimer = setTimeout(finishLong, endSilenceMs);
       };
       rec.onerror = (e) => {
-        if (e.error === 'no-speech') settle({ status: 'silence' });
+        if (e.error === 'no-speech') (long && heardSomething ? finishLong() : settle({ status: 'silence' }));
         else if (e.error === 'aborted') settle({ status: 'aborted' });
         else settle({ status: 'error', error: e.error });
       };
-      // Recognition ended without a final result: treat as silence.
-      rec.onend = () => settle({ status: 'silence' });
+      rec.onend = () => {
+        if (settled) return;
+        if (long && heardSomething) {
+          // The browser stopped on its own mid-number: keep what we have and listen again.
+          earlier = pieces.slice();
+          try { rec.start(); return; } catch { finishLong(); return; }
+        }
+        settle({ status: 'silence' });
+      };
       try { rec.start(); } catch (err) { settle({ status: 'error', error: String(err) }); }
     });
   }

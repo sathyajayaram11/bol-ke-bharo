@@ -11,14 +11,16 @@ export default {
   title: 'प्रधानमंत्री मातृ वंदना योजना (PMMVY)',
   titleEn: 'PMMVY Maternity Benefit, Form 1A',
 
-  welcome: 'नमस्ते। मैं आपका मातृ वंदना योजना का फॉर्म भरने में मदद करूंगी। इसमें आपको पाँच हज़ार रुपये मिल सकते हैं। सब कुछ बोलकर होगा, लिखना नहीं पड़ेगा। शुरू करें?',
+  // Opening: what this is, what to keep ready, how to talk to it. Kept short on purpose.
+  intro: 'नमस्ते। माँ बनने पर सरकार पाँच हज़ार रुपये की मदद देती है। मैं इसका फॉर्म बोलकर भरवाऊंगी, लिखना नहीं पड़ेगा। पहले ये कागज़ पास रख लीजिए: आधार कार्ड, बैंक पासबुक, और एमसीपी कार्ड। बीप के बाद बोलिए। समझ न आए, तो दोबारा बोलिए।',
+  welcome: 'फॉर्म शुरू करें? पहले भरे फॉर्म के पैसे की जानकारी चाहिए, तो जानकारी बोलिए।',
   welcomeDecline: 'ठीक है। जब चाहें, बटन दबाकर वापस आइए। नमस्ते।',
 
-  documents: ['आधार कार्ड', 'एमसीपी कार्ड, यानी माँ और बच्चे का सुरक्षा कार्ड', 'बैंक पासबुक'],
+  documents: ['आधार कार्ड', 'एमसीपी कार्ड, यानी माँ और बच्चे का कार्ड', 'बैंक पासबुक'],
 
   steps: [
     {
-      key: 'firstChild', type: 'yesno', label: 'पहला बच्चा?', labelEn: 'First child',
+      key: 'firstChild', icon: '👶', type: 'yesno', label: 'पहला बच्चा?', labelEn: 'First child',
       prompt: 'क्या यह आपका पहला बच्चा है?',
       simple: 'क्या आप पहली बार माँ बन रही हैं? हाँ या नहीं बोलिए।',
       review: (v) => (v === 'yes' ? 'यह आपका पहला बच्चा है।' : 'यह आपका पहला बच्चा नहीं है।'),
@@ -32,7 +34,7 @@ export default {
       },
     },
     {
-      key: 'govtJob', type: 'yesno', label: 'सरकारी नौकरी?', labelEn: 'Central/State govt or PSU employee',
+      key: 'govtJob', icon: '🏢', type: 'yesno', label: 'सरकारी नौकरी?', labelEn: 'Central/State govt or PSU employee',
       prompt: 'क्या आप सरकारी नौकरी करती हैं?',
       simple: 'क्या आप किसी सरकारी दफ़्तर में काम करती हैं? हाँ या नहीं बोलिए।',
       review: (v) => (v === 'yes' ? 'आप सरकारी नौकरी करती हैं।' : 'आप सरकारी नौकरी नहीं करती हैं।'),
@@ -42,7 +44,7 @@ export default {
         : null),
     },
     {
-      key: 'name', type: 'text', label: 'लाभार्थी का नाम', labelEn: 'Beneficiary name',
+      key: 'name', icon: '🙋‍♀️', type: 'text', label: 'लाभार्थी का नाम', labelEn: 'Beneficiary name',
       prompt: 'आपका पूरा नाम क्या है?',
       simple: 'अपना नाम बोलिए। जैसे, सुनीता देवी।',
       confirm: (v) => `आपने कहा, ${v}। सही है?`,
@@ -50,7 +52,7 @@ export default {
       keywords: ['नाम', 'मेरा नाम'],
     },
     {
-      key: 'husbandName', type: 'text', label: 'पति का नाम', labelEn: "Husband's name",
+      key: 'husbandName', icon: '👨', type: 'text', label: 'पति का नाम', labelEn: "Husband's name",
       prompt: 'आपके पति का नाम क्या है?',
       simple: 'पति का नाम बोलिए।',
       confirm: (v) => `पति का नाम, ${v}। सही है?`,
@@ -58,7 +60,7 @@ export default {
       keywords: ['पति'],
     },
     {
-      key: 'age', type: 'number', label: 'उम्र', labelEn: 'Age (years)',
+      key: 'age', icon: '🎂', type: 'number', label: 'उम्र', labelEn: 'Age (years)',
       prompt: 'आपकी उम्र कितनी है?',
       simple: 'आप कितने साल की हैं? जैसे, बाईस।',
       validate: (n) => (n >= 15 && n <= 55 ? null : 'उम्र पंद्रह से पचपन साल के बीच होनी चाहिए। फिर से बोलिए।'),
@@ -67,26 +69,28 @@ export default {
       keywords: ['उम्र', 'साल'],
     },
     {
-      key: 'mobile', type: 'digits', label: 'मोबाइल नंबर', labelEn: 'Mobile number',
+      key: 'mobile', icon: '📱', type: 'digits', length: 10, label: 'मोबाइल नंबर', labelEn: 'Mobile number',
       prompt: 'अपना मोबाइल नंबर, एक एक अंक करके बोलिए।',
       simple: 'फोन नंबर धीरे धीरे बोलिए। दस अंक।',
-      validate: (d) => (/^[6-9]\d{9}$/.test(d) ? null : `मुझे ${d.length} अंक सुनाई दिए। मोबाइल नंबर में दस अंक होते हैं। फिर से बोलिए।`),
+      validate: (d) => (d.length !== 10 ? `मुझे ${d.length} अंक सुनाई दिए। मोबाइल नंबर में दस अंक होते हैं। फिर से बोलिए।`
+        : /^[6-9]/.test(d) ? null : 'मोबाइल नंबर छह, सात, आठ या नौ से शुरू होता है। फिर से बोलिए।'),
       confirm: (v) => `आपका नंबर है, ${speakDigits(v)}। सही है?`,
       review: (v) => `मोबाइल नंबर, ${speakDigits(v)}।`,
       keywords: ['मोबाइल', 'फोन', 'नंबर'],
     },
     {
-      key: 'aadhaar', type: 'digits', sensitive: true, label: 'आधार नंबर', labelEn: 'Aadhaar number',
-      before: 'अब आधार नंबर पूछूंगी। धीरे बोलिए, ताकि आसपास कोई न सुने।',
+      key: 'aadhaar', icon: '💳', type: 'digits', length: 12, sensitive: true, label: 'आधार नंबर', labelEn: 'Aadhaar number',
+      before: 'आपकी जानकारी कहीं जमा नहीं होती। अब आधार नंबर। धीरे बोलिए, ताकि आसपास कोई न सुने।',
       prompt: 'अपना आधार नंबर, एक एक अंक करके बोलिए।',
       simple: 'आधार कार्ड पर लिखा बारह अंक का नंबर बोलिए। किसी से पढ़वा भी सकती हैं।',
-      validate: (d) => (/^[2-9]\d{11}$/.test(d) ? null : `मुझे ${d.length} अंक सुनाई दिए। आधार में बारह अंक होते हैं। फिर से बोलिए।`),
+      validate: (d) => (d.length !== 12 ? `मुझे ${d.length} अंक सुनाई दिए। आधार में बारह अंक होते हैं। फिर से बोलिए।`
+        : /^[2-9]/.test(d) ? null : 'आधार नंबर शून्य या एक से शुरू नहीं होता। कार्ड देखकर फिर से बोलिए।'),
       confirm: (v) => `आपका आधार नंबर है, ${speakDigits(v, 4)}। सही है?`,
       review: (v) => `आधार नंबर, जो ${speakDigits(v.slice(-4), 4)} पर खत्म होता है।`,
       keywords: ['आधार'],
     },
     {
-      key: 'village', type: 'text', label: 'गांव', labelEn: 'Village',
+      key: 'village', icon: '🏠', type: 'text', label: 'गांव', labelEn: 'Village',
       prompt: 'आप किस गांव में रहती हैं?',
       simple: 'अपने गांव का नाम बोलिए।',
       confirm: (v) => `गांव, ${v}। सही है?`,
@@ -94,17 +98,17 @@ export default {
       keywords: ['गांव', 'गाँव'],
     },
     {
-      key: 'district', type: 'choice', label: 'ज़िला', labelEn: 'District',
+      key: 'district', icon: '📍', type: 'choice', allowFreeText: true, label: 'ज़िला', labelEn: 'District',
       options: DISTRICTS,
       prompt: 'आपका ज़िला कौन सा है?',
       simple: 'ज़िले का नाम बोलिए। जैसे, गोरखपुर या पटना।',
-      confirm: (item) => `${item.hi} ज़िला, ${item.state === 'Bihar' ? 'बिहार' : 'उत्तर प्रदेश'}। सही है?`,
+      confirm: (item) => (item.free ? `ज़िला, ${item.hi}। सही है?` : `${item.hi} ज़िला, ${item.state === 'Bihar' ? 'बिहार' : 'उत्तर प्रदेश'}। सही है?`),
       review: (item) => `ज़िला, ${item.hi}।`,
-      display: (item) => `${item.hi} (${item.en}), ${item.state}`,
+      display: (item) => (item.free ? `${item.hi} (not in UP/Bihar list)` : `${item.hi} (${item.en}), ${item.state}`),
       keywords: ['ज़िला', 'जिला', 'जिले'],
     },
     {
-      key: 'lmp', type: 'month', label: 'आख़िरी माहवारी (LMP)', labelEn: 'Last menstrual period (month)',
+      key: 'lmp', icon: '📅', type: 'month', label: 'आख़िरी माहवारी (LMP)', labelEn: 'Last menstrual period (month)',
       prompt: 'आख़िरी बार महीना कब आया था? लगभग बता दीजिए।',
       simple: 'कितने महीने पहले आख़िरी बार महीना आया था? जैसे, तीन महीने पहले, या भादो में।',
       validate: (m) => (monthsSince(m) <= 10 ? null : 'यह बहुत पुराना लग रहा है। फिर से बताइए, आख़िरी बार महीना कब आया था?'),
@@ -118,18 +122,18 @@ export default {
       keywords: ['महीना', 'महीने', 'माहवारी', 'तारीख'],
     },
     {
-      key: 'bank', type: 'choice', label: 'बैंक', labelEn: 'Bank',
+      key: 'bank', icon: '🏦', type: 'choice', allowFreeText: true, label: 'बैंक', labelEn: 'Bank',
       options: BANKS,
       before: 'अब बैंक की जानकारी। पैसे इसी खाते में आएंगे।',
       prompt: 'आपका बैंक खाता किस बैंक में है?',
       simple: 'बैंक का नाम बोलिए। जैसे, स्टेट बैंक, या डाकघर।',
       confirm: (item) => `${item.hi}। सही है?`,
       review: (item) => `बैंक, ${item.hi}।`,
-      display: (item) => `${item.hi} (${item.en})`,
+      display: (item) => (item.free ? `${item.hi} (not in list)` : `${item.hi} (${item.en})`),
       keywords: ['बैंक'],
     },
     {
-      key: 'account', type: 'digits', sensitive: true, label: 'खाता नंबर', labelEn: 'Bank account number',
+      key: 'account', icon: '📒', type: 'digits', length: 18, sensitive: true, label: 'खाता नंबर', labelEn: 'Bank account number',
       prompt: 'अपना बैंक खाता नंबर बोलिए। यह पासबुक के पहले पन्ने पर होता है।',
       simple: 'पासबुक पर लिखा खाता नंबर धीरे धीरे बोलिए। किसी से पढ़वा भी सकती हैं।',
       validate: (d) => (d.length >= 9 && d.length <= 18 ? null : `मुझे ${d.length} अंक सुनाई दिए। खाता नंबर में नौ से अठारह अंक होते हैं। फिर से बोलिए।`),
@@ -138,7 +142,7 @@ export default {
       keywords: ['खाता', 'अकाउंट'],
     },
     {
-      key: 'seeded', type: 'yesno', allowUnknown: true, label: 'खाता आधार से जुड़ा?', labelEn: 'Account Aadhaar-seeded',
+      key: 'seeded', icon: '🔗', type: 'yesno', allowUnknown: true, label: 'खाता आधार से जुड़ा?', labelEn: 'Account Aadhaar-seeded',
       prompt: 'क्या आपका बैंक खाता आधार से जुड़ा है?',
       simple: 'क्या बैंक में आधार कार्ड जमा किया था? हाँ, नहीं, या पता नहीं, बोलिए।',
       review: (v) => ({ yes: 'खाता आधार से जुड़ा है।', no: 'खाता आधार से नहीं जुड़ा।', unknown: 'खाता आधार से जुड़ा है या नहीं, पता नहीं।' }[v]),

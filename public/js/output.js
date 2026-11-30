@@ -46,11 +46,23 @@ export function renderPrintForm(container, form, answers, flags) {
     <p class="meta">To be completed by Anganwadi worker: IFSC code, branch, Anganwadi Centre code, signature.</p>`;
 }
 
-/** Plain-text summary for WhatsApp, with Aadhaar and account number masked. */
+/** Short WhatsApp summary for the Anganwadi worker: Hindi first, numbers masked,
+ *  and one line listing what is still missing (instead of a note per field). */
 export function shareText(form, answers, flags) {
-  const lines = rows(form, answers, { forShare: true }).map((r) => `${r.labelEn}: ${r.value}`);
-  const notes = flags.length ? `\nNotes:\n- ${flags.join('\n- ')}` : '';
-  return `${form.titleEn}\n(Filled by voice, Bol Ke Bharo)\n\n${lines.join('\n')}${notes}\n\nDocuments: ${form.documents.join(', ')}`;
+  const all = rows(form, answers, { forShare: true });
+  const filled = all.filter((r) => r.filled && !r.missing).map((r) => `• ${r.label}: ${r.value}`);
+  const missing = all.filter((r) => r.missing).map((r) => r.label);
+  const otherNotes = flags.filter((f) => !/could not be captured|give this later/.test(f));
+  const parts = [
+    `🤰 *${form.title}*`,
+    'बोल के भरो से आवाज़ द्वारा भरा गया फॉर्म',
+    '',
+    ...filled,
+  ];
+  if (missing.length) parts.push('', `❗ बाकी (आंगनवाड़ी दीदी भरें): ${missing.join(', ')}`);
+  if (otherNotes.length) parts.push('', ...otherNotes.map((n) => `⚠ ${n}`));
+  parts.push('', `📄 कागज़: ${form.documents.join(', ')}`);
+  return parts.join('\n');
 }
 
 export function openWhatsApp(text) {

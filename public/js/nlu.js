@@ -247,6 +247,12 @@ export function detectCommand(text) {
   return null;
 }
 
+/** "I'll fill it myself", "later", "skip it", "I don't remember": move on without asking again. */
+export function detectSkip(text) {
+  const t = normalize(text);
+  return /(खुद भर|ख़ुद भर|खुद से भर|बाद में|छोड़ दो|छोड़ो|छोड़िए|आगे बढ़ो|आगे चलो|याद नहीं|नहीं याद|नहीं बताना|नहीं बताऊंगी|नहीं बताऊंगा|skip|later|baad me|chhodo|khud bhar|yaad nahi)/.test(t);
+}
+
 /** At the start: does she want to fill a new form or check an old one? */
 export function detectIntent(text) {
   const t = normalize(text);

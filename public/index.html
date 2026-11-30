@@ -13,7 +13,26 @@
   <main class="layout">
     <!-- The woman's screen: one button, no text to read. -->
     <section class="phone" aria-label="Voice form">
-      <div class="progress" id="progress" aria-hidden="true"></div>
+      <!-- Progress: a pot (kalash) that fills with water as she answers. -->
+      <div class="pot" aria-hidden="true">
+        <svg viewBox="0 0 120 120">
+          <defs>
+            <clipPath id="potShape">
+              <path d="M44 22h32v8c0 3 2 5 5 7 14 8 23 22 23 38 0 24-20 37-44 37S16 99 16 75c0-16 9-30 23-38 3-2 5-4 5-7v-8Z"/>
+            </clipPath>
+          </defs>
+          <path class="pot-body" d="M44 22h32v8c0 3 2 5 5 7 14 8 23 22 23 38 0 24-20 37-44 37S16 99 16 75c0-16 9-30 23-38 3-2 5-4 5-7v-8Z"/>
+          <g clip-path="url(#potShape)">
+            <rect id="potWater" class="pot-water" x="0" y="100" width="120" height="10"/>
+            <path id="potWave" class="pot-wave" d="M0 0q10-4 20 0t20 0 20 0 20 0 20 0 20 0v6H0Z"/>
+          </g>
+          <path class="pot-rim" d="M38 16h44a4 4 0 0 1 0 8H38a4 4 0 0 1 0-8Z"/>
+          <path class="pot-band" d="M26 66h68" />
+        </svg>
+      </div>
+
+      <!-- Picture of what is being asked (phone, Aadhaar card, house...). -->
+      <div class="q-icon" id="qIcon" aria-hidden="true"></div>
 
       <div class="stage">
         <div class="ring ring-1"></div>
@@ -63,11 +82,50 @@
         <button id="restart" class="btn">↻ Start over</button>
         <button id="print" class="btn" disabled>⎙ Print / Save PDF</button>
         <button id="share" class="btn btn-green" disabled>WhatsApp</button>
+        <button id="dataBtn" class="btn" aria-expanded="false" aria-controls="dataCard">📊 Data</button>
+      </section>
+
+      <section class="card" id="dataCard" hidden>
+        <h2>Session data <span class="hint">(for the worker and testing, not shown to her)</span></h2>
+        <table id="stats" class="fields stats"></table>
       </section>
 
       <p class="foot">Voice engine: <span id="engine">browser</span>. Works best in Chrome on Android or desktop. Nothing is stored; refresh clears everything. Speech is processed by the browser's speech service.</p>
     </aside>
   </main>
+
+  <!-- Happy ending: falling confetti. -->
+  <div class="confetti" id="confetti" aria-hidden="true"></div>
+
+  <!-- Picture guide shown only if the microphone is blocked. No reading needed. -->
+  <div class="mic-help" id="micHelp" role="dialog" aria-label="माइक की अनुमति दीजिए. Allow the microphone">
+    <div class="mic-help-card">
+      <div class="guide">
+        <div class="guide-step">
+          <div class="bubble">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2a5 5 0 0 0-5 5v3H6a2 2 0 0 0-2 2v8a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-8a2 2 0 0 0-2-2h-1V7a5 5 0 0 0-5-5Zm-3 8V7a3 3 0 0 1 6 0v3H9Z"/></svg>
+          </div>
+          <span class="num">1</span>
+        </div>
+        <div class="arrow">➜</div>
+        <div class="guide-step">
+          <div class="bubble toggle-pic">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15a3 3 0 0 0 3-3V6a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3Z"/></svg>
+            <i class="switch"><b></b></i>
+          </div>
+          <span class="num">2</span>
+        </div>
+        <div class="arrow">➜</div>
+        <div class="guide-step">
+          <button id="micRetry" class="bubble retry" aria-label="दोबारा कोशिश करें. Try again">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5V1L7 6l5 5V7a6 6 0 1 1-6 6H4a8 8 0 1 0 8-8Z"/></svg>
+          </button>
+          <span class="num">3</span>
+        </div>
+      </div>
+      <p class="mic-help-hint">Microphone is blocked. Tap the lock icon in the address bar, turn on Microphone, then tap the green button.</p>
+    </div>
+  </div>
 
   <!-- Printable form for the Anganwadi worker (shown only when printing). -->
   <section id="printForm" class="print-form" aria-hidden="true"></section>

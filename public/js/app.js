@@ -6,36 +6,38 @@ import form from './forms/pmmvy.js';
 import { createSpeechProvider } from './speech.js';
 import {
   normalize, parseYesNo, parseNumber, parseDigits, parseMonth, rankChoices, parsePick,
-  cleanText, detectCommand, detectIntent, detectFaq, isUnclear,
+  cleanText, detectCommand, detectIntent, detectFaq, detectSkip, isUnclear,
 } from './nlu.js';
 import { rows, renderPrintForm, shareText, openWhatsApp } from './output.js';
 
 // ---------- Spoken lines used across every form ----------
 const LINES = {
-  hello: 'नमस्ते। मैं बोल के भरो हूँ। जब बीप सुनाई दे, तब अपनी भाषा में बोलिए।',
-  intent: 'क्या आपको नया फॉर्म भरना है, या पहले भरे फॉर्म की जानकारी चाहिए?',
-  intentSimple: 'नया फॉर्म भरना है, तो बोलिए नया फॉर्म। पैसे की जानकारी चाहिए, तो बोलिए जानकारी।',
-  notHeard: 'मुझे ठीक से सुनाई नहीं दिया। फोन थोड़ा पास लेकर दोबारा बोलिए।',
+  notHeard: 'ठीक से सुनाई नहीं दिया। फोन थोड़ा पास लेकर दोबारा बोलिए।',
   notUnderstood: 'माफ़ कीजिए, मैं समझ नहीं पाई।',
   family: 'अगर घर में कोई है, तो उन्हें फोन दे दीजिए। वो मदद कर सकते हैं।',
-  skip: 'कोई बात नहीं। यह जानकारी आंगनवाड़ी दीदी भर देंगी। आगे बढ़ते हैं।',
+  skipFirst: 'कोई बात नहीं। यह जानकारी आंगनवाड़ी दीदी भर देंगी। आगे बढ़ते हैं।',
+  skipShort: 'ठीक है, आगे बढ़ते हैं।',
   paused: 'मैं रुक गई हूँ। जब तैयार हों, बीच का बड़ा बटन दबाइए।',
   resumed: 'चलिए, वहीं से शुरू करते हैं।',
   yesNoHint: 'हाँ या नहीं बोलिए।',
-  reviewIntro: 'अब मैं आपकी सारी जानकारी पढ़कर सुनाती हूँ। ध्यान से सुनिए।',
+  digitsHint: 'रुक रुक कर भी बोल सकती हैं, मैं पूरा सुनूंगी।',
+  reviewIntro: 'अब मैं आपकी जानकारी सुनाती हूँ।',
+  reviewMissing: (labels) => `${labels.join(', ')}, आंगनवाड़ी दीदी भरेंगी।`,
   reviewAsk: 'क्या सब सही है?',
   reviewWhich: 'कौन सी जानकारी बदलनी है? जैसे नाम, मोबाइल, या आधार।',
-  reviewRest: 'ठीक है। बाकी सब जानकारी वैसी ही है।',
-  missing: (label) => `${label}, आंगनवाड़ी दीदी भरेंगी।`,
+  reviewRest: 'ठीक है। बाकी सब वैसा ही है।',
   pickTwo: (a, b) => `क्या आपने ${a} कहा, या ${b}? पहला हो तो पहला बोलिए, दूसरा हो तो दूसरा।`,
+  freeText: (t) => `यह नाम मेरी सूची में नहीं है। आपने कहा, ${t}। सही है?`,
 };
 
 // ---------- State ----------
-const speech = createSpeechProvider('browser', { lang: 'hi-IN', rate: 0.9 });
+const speech = createSpeechProvider('browser', { lang: 'hi-IN', rate: 0.95 });
+const freshStats = () => ({ startedAt: null, endedAt: null, answered: 0, retries: 0, silences: 0, skipped: 0, corrections: 0 });
 const state = {
   running: false, finished: false, pauseRequested: false,
-  answers: {}, flags: [], stepIndex: -1,
-  typedResolver: null, tapResolver: null, audio: null,
+  answers: {}, flags: [], stepIndex: -1, skips: 0,
+  typedResolver: null, pendingTyped: null, tapResolver: null, micRetryResolver: null, audio: null,
+  stats: freshStats(),
   token: { cancelled: false }, // replaced on every new session so "Start over" stops old ones
 };
 
@@ -45,11 +47,12 @@ function checkCancelled(tok) { if (tok.cancelled) throw new Cancelled('session c
 // ---------- DOM ----------
 const $ = (id) => document.getElementById(id);
 const ui = {
-  mic: $('mic'), caption: $('caption'), progress: $('progress'), log: $('log'), interim: $('interim'),
+  mic: $('mic'), caption: $('caption'), log: $('log'), interim: $('interim'),
   fields: $('fields'), flags: $('flags'), warnings: $('warnings'), typeForm: $('typeForm'),
   typeInput: $('typeInput'), restart: $('restart'), print: $('print'), share: $('share'),
   panel: $('panel'), panelToggle: $('panelToggle'), panelClose: $('panelClose'),
   printForm: $('printForm'), engine: $('engine'),
+  potWater: $('potWater'), potWave: $('potWave'), qIcon: $('qIcon'), stats: $('stats'), dataBtn: $('dataBtn'), dataCard: $('dataCard'),
 };
 
 const MODES = ['idle', 'speaking', 'listening', 'thinking', 'paused', 'done'];
@@ -67,16 +70,27 @@ function setMode(mode) {
 function log(who, text) {
   const row = document.createElement('div');
   row.className = `msg msg-${who}`;
-  row.innerHTML = `<b>${who === 'app' ? 'App' : who === 'user' ? 'She said' : 'Note'}</b><span></span>`;
+  const label = { app: 'App', user: 'She said', typed: 'Typed', note: 'Note' }[who];
+  row.innerHTML = `<b>${label}</b><span></span>`;
   row.querySelector('span').textContent = text;
   ui.log.appendChild(row);
   ui.log.scrollTop = ui.log.scrollHeight;
 }
 
+/** The pot fills up as she answers. */
 function renderProgress() {
   const total = form.steps.length;
-  ui.progress.innerHTML = Array.from({ length: total }, (_, i) =>
-    `<i class="${i < state.stepIndex ? 'done' : i === state.stepIndex ? 'now' : ''}"></i>`).join('');
+  const done = Math.max(0, Math.min(total, state.stepIndex));
+  const level = state.finished ? 1 : done / total;
+  // Water inside the pot: y goes from 112 (empty) to 30 (full); the wave rides on top.
+  const y = 112 - level * 82;
+  ui.potWater.setAttribute('y', String(y));
+  ui.potWater.setAttribute('height', String(120 - y));
+  ui.potWave.setAttribute('transform', `translate(0 ${y - 5})`);
+  ui.potWave.style.opacity = level > 0 ? '1' : '0';
+  const step = form.steps[state.stepIndex];
+  ui.qIcon.textContent = state.finished ? '✅' : step && step.icon ? step.icon : '';
+  ui.qIcon.classList.toggle('show', !!ui.qIcon.textContent);
 }
 
 function renderFields() {
@@ -87,21 +101,51 @@ function renderFields() {
 }
 const escapeHtml = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
-// ---------- Low-level voice turn helpers ----------
+/** Session data for the helper / worker / judges. Shown only behind the Data button. */
+function renderStats() {
+  const s = state.stats;
+  const end = s.endedAt || Date.now();
+  const secs = s.startedAt ? Math.round((end - s.startedAt) / 1000) : 0;
+  const time = `${Math.floor(secs / 60)} min ${secs % 60} s`;
+  const items = [
+    ['Time taken', s.startedAt ? time : '–'],
+    ['Questions answered', `${s.answered} of ${form.steps.length}`],
+    ['Retries (misheard or unclear)', s.retries],
+    ['Silences', s.silences],
+    ['Corrections after read-back', s.corrections],
+    ['Left for Anganwadi worker', s.skipped],
+    ['Status', state.finished ? 'Completed' : state.running ? 'In progress' : 'Not started'],
+  ];
+  ui.stats.innerHTML = items.map(([k, v]) => `<tr><th>${k}</th><td>${v}</td></tr>`).join('');
+}
 
-/** Short beep so she knows it is her turn to speak. */
-function beep() {
+// ---------- Sounds and vibration ----------
+
+function tone(freqs, { dur = 0.16, gap = 0.05, vol = 0.15 } = {}) {
   try {
     state.audio = state.audio || new (window.AudioContext || window.webkitAudioContext)();
-    const ctx = state.audio, osc = ctx.createOscillator(), gain = ctx.createGain();
-    osc.frequency.value = 880;
-    gain.gain.setValueAtTime(0.15, ctx.currentTime);
-    gain.gain.exponentialRampToValueAtTime(0.001, ctx.currentTime + 0.18);
-    osc.connect(gain).connect(ctx.destination);
-    osc.start();
-    osc.stop(ctx.currentTime + 0.2);
-  } catch { /* audio not available: the green pulse still shows it is her turn */ }
+    const ctx = state.audio;
+    freqs.forEach((f, i) => {
+      const t = ctx.currentTime + i * (dur + gap);
+      const osc = ctx.createOscillator(), gain = ctx.createGain();
+      osc.frequency.value = f;
+      gain.gain.setValueAtTime(vol, t);
+      gain.gain.exponentialRampToValueAtTime(0.001, t + dur);
+      osc.connect(gain).connect(ctx.destination);
+      osc.start(t);
+      osc.stop(t + dur + 0.02);
+    });
+  } catch { /* no audio: colour and vibration still work */ }
 }
+const vibrate = (p) => { try { if (navigator.vibrate) navigator.vibrate(p); } catch { /* ignore */ } };
+
+const sounds = {
+  turn: () => { tone([880], { dur: 0.18 }); vibrate(60); },                      // her turn to speak
+  error: () => { tone([392, 294], { dur: 0.14, vol: 0.12 }); vibrate([40, 60, 40]); }, // didn't get that
+  done: () => { tone([523, 659, 784, 1047], { dur: 0.16, gap: 0.03 }); vibrate([80, 60, 80, 60, 200]); },
+};
+
+// ---------- Low-level voice turn helpers ----------
 
 const delay = (ms) => new Promise((r) => setTimeout(r, ms));
 const waitForTap = () => new Promise((resolve) => { state.tapResolver = resolve; });
@@ -128,17 +172,34 @@ async function say(text) {
   await pauseIfRequested();
 }
 
-/** Listen for one answer, by voice or (for testing) typed into the helper panel. */
-async function hear(timeoutMs = 8000) {
+/** Something went wrong: a softer, different sound first, so she knows to repeat. */
+async function sayError(text) {
+  state.stats.retries++;
+  sounds.error();
+  await delay(300);
+  await say(text);
+}
+
+/** Listen for one answer, by voice or typed into the helper panel (for testing). */
+async function hear(timeoutMs = 8000, listenOpts = {}) {
   const tok = state.token;
   checkCancelled(tok);
+
+  // An answer typed while the app was still talking is used now instead of being lost.
+  if (state.pendingTyped) {
+    const text = state.pendingTyped;
+    state.pendingTyped = null;
+    setMode('thinking');
+    return { status: 'ok', alternatives: [{ transcript: text, confidence: 1, typed: true }] };
+  }
+
   setMode('listening');
-  beep();
+  sounds.turn();
   await delay(250); // let the beep finish so the mic does not pick it up
   const typed = new Promise((resolve) => { state.typedResolver = resolve; });
   const canListen = speech.support().stt;
   const spoken = canListen
-    ? speech.listen({ timeoutMs, onInterim: (t) => { ui.interim.textContent = `… ${t}`; } })
+    ? speech.listen({ timeoutMs, onInterim: (t) => { ui.interim.textContent = `… ${t}`; }, ...listenOpts })
     : new Promise(() => {}); // no speech recognition: wait for typed input only
   const result = await Promise.race([spoken, typed]);
   checkCancelled(tok);
@@ -146,11 +207,11 @@ async function hear(timeoutMs = 8000) {
   state.typedResolver = null;
   ui.interim.textContent = '';
   setMode('thinking');
-  if (result.status === 'ok') log('user', result.alternatives[0].transcript);
+  if (result.status === 'ok' && !result.alternatives[0].typed) log('user', result.alternatives[0].transcript);
+  if (result.status === 'silence') state.stats.silences++;
   if (result.status === 'error') {
     log('note', `Speech error: ${result.error}`);
     if (result.error === 'not-allowed' || result.error === 'service-not-allowed') {
-      // She cannot fix this by speaking, so tell her by voice and wait for a tap.
       if (!state.micWarned) showWarning('Microphone permission was denied. Allow the mic in the browser address bar, then tap the big button.');
       state.micWarned = true;
       await say('मुझे आपकी आवाज़ सुनने की अनुमति नहीं मिली। फोन पर माइक की अनुमति दीजिए, फिर बीच का बटन दबाइए।');
@@ -177,15 +238,16 @@ async function hear(timeoutMs = 8000) {
 async function askYesNo(question, { allowUnknown = false, tries = 3 } = {}) {
   let prompt = question;
   for (let i = 0; i < tries; i++) {
-    await say(prompt);
+    if (i > 0 && prompt !== question) await sayError(prompt);
+    else await say(prompt);
     const r = await hear();
-    if (r.status === 'repeat') { i--; continue; }
+    if (r.status === 'repeat') { i--; prompt = question; continue; }
     if (r.status !== 'ok') { prompt = `${question} ${LINES.yesNoHint}`; continue; }
     const v = parseYesNo(r.alternatives[0].transcript);
     if (v === 'unknown' && !allowUnknown) { prompt = `${question} ${LINES.yesNoHint}`; continue; }
     if (v) return v;
     const faq = detectFaq(r.alternatives[0].transcript);
-    if (faq) { await say(faq); continue; }
+    if (faq) { await say(faq); prompt = question; continue; }
     prompt = `${LINES.notUnderstood} ${question} ${LINES.yesNoHint}`;
   }
   return null;
@@ -231,10 +293,10 @@ function parseAnswer(step, alts) {
       if (first && first.score >= 0.8 && (!second || first.score - second.score >= 0.08)) {
         return { ok: true, value: first.item, display: first.item.hi };
       }
-      if (first && first.score >= 0.55) {
-        return { ok: false, guesses: ranked.slice(0, 2).map((r) => r.item) };
+      if (first && first.score >= 0.6) {
+        return { ok: false, guesses: ranked.slice(0, 2).map((r) => r.item), spoken: cleanText(normalize(top)) };
       }
-      return { ok: false };
+      return { ok: false, spoken: cleanText(normalize(top)) };
     }
     case 'month': {
       const m = parseMonth(top);
@@ -251,15 +313,30 @@ const guessLabel = (g) => (typeof g === 'string' ? g : g.hi);
 
 // ---------- One step: ask, listen, understand, confirm, recover ----------
 
+function listenOptionsFor(step) {
+  if (step.type !== 'digits') return {};
+  // Numbers: keep listening through pauses between digits; stop early once complete.
+  const exact = step.length && step.length <= 12;
+  return {
+    long: true,
+    endSilenceMs: 2500,
+    timeoutMs: 10000,
+    isComplete: (t) => exact && parseDigits(t).length >= step.length,
+  };
+}
+
 async function askStep(step) {
   if (step.before) await say(step.before);
-  let prompt = step.prompt;
+  let prompt = step.type === 'digits' ? `${step.prompt} ${LINES.digitsHint}` : step.prompt;
   let failures = 0;
   let silences = 0;
+  let freeTextOffered = false;
+  const opts = listenOptionsFor(step);
 
   while (true) {
-    await say(prompt);
-    const r = await hear();
+    if (failures > 0 && prompt !== step.prompt) await sayError(prompt);
+    else await say(prompt);
+    const r = await hear(opts.timeoutMs || 8000, opts);
 
     if (r.status === 'repeat') { prompt = step.prompt; continue; }
     if (r.status === 'silence' || r.status === 'error' || r.status === 'aborted') {
@@ -281,6 +358,9 @@ async function askStep(step) {
     if (cmd === 'back') return { action: 'back' };
     if (cmd === 'pause') { state.pauseRequested = true; await pauseIfRequested(); prompt = step.prompt; continue; }
 
+    // "I'll fill it myself", "later", "skip": move on at once, politely.
+    if (step.type !== 'yesno' && detectSkip(text)) return skipStep(step, 'she will give this later');
+
     // Off-topic question: answer briefly, then return to the question.
     const faq = step.type !== 'yesno' ? detectFaq(text) : null;
     if (faq) { await say(faq); prompt = step.prompt; continue; }
@@ -289,8 +369,7 @@ async function askStep(step) {
     if (isUnclear(r.alternatives)) {
       failures++;
       if (failures >= 3) return skipStep(step);
-      await say(LINES.notHeard);
-      prompt = step.prompt;
+      prompt = LINES.notHeard;
       continue;
     }
 
@@ -305,6 +384,16 @@ async function askStep(step) {
       }
     }
 
+    // A place or bank that is not in our list: accept what she said, once confirmed.
+    if (!parsed.ok && step.allowFreeText && parsed.spoken && parsed.spoken.length >= 2 && !freeTextOffered) {
+      freeTextOffered = true;
+      const ok = await askYesNo(LINES.freeText(parsed.spoken));
+      if (ok === 'yes') {
+        state.flags.push(`${step.labelEn} "${parsed.spoken}" is not in the list: please check`);
+        return saveAnswer(step, { id: `free:${parsed.spoken}`, hi: parsed.spoken, en: parsed.spoken, state: 'Other', free: true });
+      }
+    }
+
     if (!parsed.ok) {
       failures++;
       if (failures >= 3) return skipStep(step);
@@ -316,6 +405,7 @@ async function askStep(step) {
     if (step.confirm) {
       const ok = await askYesNo(step.confirm(parsed.value));
       if (ok !== 'yes') {
+        state.stats.corrections++;
         // For names, offer the recogniser's second guess before asking again.
         const alt = parsed.guesses && parsed.guesses[1];
         if (ok === 'no' && alt) {
@@ -344,20 +434,26 @@ async function askPick(labels) {
 }
 
 async function saveAnswer(step, value) {
+  const isNew = !(step.key in state.answers) || state.answers[step.key] === null;
   state.answers[step.key] = value;
-  renderFields();
+  if (isNew) state.stats.answered++;
   const outcome = step.onAnswer ? step.onAnswer(value, state.flags) : null;
   renderFields();
+  renderStats();
   if (outcome && outcome.say) await say(outcome.say);
   if (outcome && outcome.end) return { action: 'end', message: outcome.end };
   return { action: 'next' };
 }
 
-async function skipStep(step) {
+/** Leave a field for the Anganwadi worker. The long explanation is spoken only once. */
+async function skipStep(step, reason = 'could not be captured by voice') {
   state.answers[step.key] = null;
-  state.flags.push(`${step.labelEn}: could not be captured by voice, please fill manually`);
+  state.flags.push(`${step.labelEn}: ${reason}`);
+  state.stats.skipped++;
   renderFields();
-  await say(LINES.skip);
+  renderStats();
+  await say(state.skips === 0 ? LINES.skipFirst : LINES.skipShort);
+  state.skips++;
   return { action: 'next' };
 }
 
@@ -371,20 +467,31 @@ function findStepFromSpeech(text) {
   return ranked[0] && ranked[0].score > 0.6 ? ranked[0].item.step : null;
 }
 
-async function review() {
-  await say(LINES.reviewIntro);
+/** Read all answers back in a few grouped sentences (faster than one line per field). */
+async function readAll() {
+  const lines = [];
+  const missing = [];
   for (const step of form.steps) {
     if (!(step.key in state.answers)) continue;
     const v = state.answers[step.key];
-    await say(v === null ? LINES.missing(step.label) : step.review(v));
+    if (v === null) missing.push(step.label);
+    else lines.push(step.review(v));
   }
+  for (let i = 0; i < lines.length; i += 4) await say(lines.slice(i, i + 4).join(' '));
+  if (missing.length) await say(LINES.reviewMissing(missing));
+}
+
+async function review() {
+  await say(LINES.reviewIntro);
+  await readAll();
   for (let round = 0; round < 5; round++) {
     const ok = await askYesNo(LINES.reviewAsk);
     if (ok === 'yes' || ok === null) return;
     await say(LINES.reviewWhich);
     const r = await hear();
     const step = r.status === 'ok' ? findStepFromSpeech(r.alternatives[0].transcript) : null;
-    if (!step) { await say(LINES.notUnderstood); continue; }
+    if (!step) { await sayError(LINES.notUnderstood); continue; }
+    state.stats.corrections++;
     state.stepIndex = form.steps.indexOf(step);
     renderProgress();
     await askStep(step);
@@ -392,16 +499,27 @@ async function review() {
   }
 }
 
+function celebrate() {
+  document.body.classList.add('celebrate');
+  const layer = document.getElementById('confetti');
+  const colours = ['#f59e0b', '#16a34a', '#e11d48', '#2563eb', '#f97316'];
+  layer.innerHTML = Array.from({ length: 36 }, (_, i) =>
+    `<i style="left:${(i * 37) % 100}%;background:${colours[i % colours.length]};animation-delay:${(i % 9) * 0.12}s;animation-duration:${2.2 + (i % 5) * 0.3}s"></i>`).join('');
+  sounds.done();
+}
+
 async function finish() {
   state.finished = true;
+  state.stats.endedAt = Date.now();
   state.stepIndex = form.steps.length;
   renderProgress();
+  renderStats();
+  celebrate();
   renderPrintForm(ui.printForm, form, state.answers, state.flags);
   ui.print.disabled = false;
   ui.share.disabled = false;
   const docs = form.documents;
-  await say(`आपका फॉर्म तैयार है। आंगनवाड़ी में ये ${docs.length} कागज़ लेकर जाइए। ${docs.join('। ')}।`);
-  await say(`फिर से सुनिए। ${docs.join('। ')}।`);
+  await say(`बहुत बढ़िया! आपका फॉर्म तैयार है। आंगनवाड़ी में ये ${docs.length} कागज़ लेकर जाइए। ${docs.join('। ')}।`);
   if (state.flags.length) await say('आंगनवाड़ी दीदी के लिए ज़रूरी बातें फॉर्म में लिख दी हैं।');
   await say('अब हरे बटन को दबाइए। फॉर्म व्हाट्सऐप पर खुल जाएगा। उसे आंगनवाड़ी दीदी को भेज दीजिए।');
   setMode('done');
@@ -410,9 +528,6 @@ async function finish() {
 // ---------- Flows ----------
 
 async function runForm() {
-  const go = await askYesNo(form.welcome);
-  if (go !== 'yes') { await say(form.welcomeDecline); return endSession(); }
-
   let i = 0;
   while (i < form.steps.length) {
     state.stepIndex = i;
@@ -428,15 +543,16 @@ async function runForm() {
 
 /** Status check (simulated): she asks "मेरा पैसा कब आएगा?" and hears her application status. */
 const STATUS_STEP = {
-  key: 'statusMobile', type: 'digits', label: 'मोबाइल नंबर', labelEn: 'Registered mobile',
+  key: 'statusMobile', type: 'digits', length: 10, label: 'मोबाइल नंबर', labelEn: 'Registered mobile',
   prompt: 'फॉर्म में दिया हुआ मोबाइल नंबर, एक एक अंक करके बोलिए।',
   simple: 'अपना दस अंक का मोबाइल नंबर धीरे धीरे बोलिए।',
-  validate: (d) => (/^[6-9]\d{9}$/.test(d) ? null : `मुझे ${d.length} अंक सुनाई दिए। मोबाइल नंबर में दस अंक होते हैं। फिर से बोलिए।`),
+  validate: (d) => (d.length !== 10 ? `मुझे ${d.length} अंक सुनाई दिए। मोबाइल नंबर में दस अंक होते हैं। फिर से बोलिए।`
+    : /^[6-9]/.test(d) ? null : 'मोबाइल नंबर छह, सात, आठ या नौ से शुरू होता है। फिर से बोलिए।'),
 };
 
 function demoStatus(mobile) {
   const last = Number(mobile.slice(-1));
-  if (last <= 3) return 'आपका फॉर्म मिल गया है, और जांच चल रही है। मंज़ूरी मिलते ही पहली किस्त, तीन हज़ार रुपये, आपके खाते में आएगी।';
+  if (last <= 3) return 'आपका फॉर्म मिल गया है, और जांच चल रही है। पास होते ही पहली किस्त, तीन हज़ार रुपये, आपके खाते में आएगी।';
   if (last <= 6) return 'आपकी पहली किस्त, तीन हज़ार रुपये, आपके खाते में भेज दी गई है। दूसरी किस्त, दो हज़ार रुपये, बच्चे के जन्म का पंजीकरण और पहला टीका लगने के बाद आएगी।';
   return 'आपका पैसा रुका हुआ है, क्योंकि आपका बैंक खाता आधार से नहीं जुड़ा है। बैंक जाकर आधार जुड़वा लीजिए। उसके बाद पैसा आ जाएगा।';
 }
@@ -445,13 +561,14 @@ async function runStatus() {
   log('note', 'Status check is simulated in this prototype (no government connection).');
   await say('ठीक है। मैं आपके फॉर्म की जानकारी देती हूँ।');
   let mobile = null;
+  const opts = listenOptionsFor(STATUS_STEP);
   for (let i = 0; i < 3 && !mobile; i++) {
-    await say(i === 0 ? STATUS_STEP.prompt : STATUS_STEP.simple);
-    const r = await hear();
-    if (r.status !== 'ok') continue;
+    if (i === 0) await say(`${STATUS_STEP.prompt} ${LINES.digitsHint}`);
+    const r = await hear(opts.timeoutMs, opts);
+    if (r.status !== 'ok') { await say(STATUS_STEP.simple); continue; }
     const d = parseDigits(r.alternatives[0].transcript);
     const err = STATUS_STEP.validate(d);
-    if (err) { await say(err); continue; }
+    if (err) { await sayError(err); continue; }
     mobile = d;
   }
   if (!mobile) { await say(LINES.family); return endSession(); }
@@ -463,21 +580,89 @@ async function runStatus() {
   endSession();
 }
 
+/** Opening: one short intro, then one question that starts the form or the status check. */
+async function chooseFlow() {
+  await say(form.intro);
+  let prompt = form.welcome;
+  for (let i = 0; i < 3; i++) {
+    if (i > 0) await sayError(prompt); else await say(prompt);
+    const r = await hear();
+    if (r.status === 'repeat') { i--; continue; }
+    if (r.status !== 'ok') { prompt = `${form.welcome} ${LINES.yesNoHint}`; continue; }
+    const text = r.alternatives[0].transcript;
+    if (detectIntent(text) === 'status') return 'status';
+    const yn = parseYesNo(text);
+    if (yn === 'no') return 'decline';
+    if (yn === 'yes' || detectIntent(text) === 'form') return 'form';
+    prompt = `${LINES.notUnderstood} ${form.welcome}`;
+  }
+  return 'form'; // default to filling the form
+}
+
+// ---------- Microphone permission ----------
+// A website cannot open phone settings, so we (1) warn her by voice that a popup is
+// coming, (2) trigger the browser's own "Allow microphone" popup, and (3) if it was
+// blocked earlier, show a picture guide with a big retry button.
+
+async function requestMic() {
+  if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) return 'unavailable';
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+    stream.getTracks().forEach((t) => t.stop());
+    return 'granted';
+  } catch (err) {
+    return err && err.name === 'NotFoundError' ? 'no-mic' : 'denied';
+  }
+}
+
+async function micState() {
+  try {
+    const p = await navigator.permissions.query({ name: 'microphone' });
+    return p.state; // 'granted' | 'prompt' | 'denied'
+  } catch { return 'prompt'; }
+}
+
+function showMicHelp(show) {
+  document.body.classList.toggle('mic-help-open', show);
+}
+
+async function ensureMic() {
+  if (!speech.support().stt) return true; // typing fallback; nothing to ask for
+  const before = await micState();
+  if (before === 'granted') return true;
+  if (before === 'prompt') {
+    await say('अभी फोन पर एक छोटी खिड़की आएगी। उसमें, अनुमति दें, या, Allow, वाला बटन दबाइए।');
+  }
+  for (;;) {
+    const result = await requestMic();
+    if (result === 'granted' || result === 'unavailable') { showMicHelp(false); return true; }
+    if (result === 'no-mic') {
+      showWarning('No microphone found on this device.');
+      await say('इस फोन में माइक नहीं मिला। किसी और फोन से कोशिश कीजिए।');
+      return false;
+    }
+    showMicHelp(true);
+    log('note', 'Microphone is blocked. Showing picture guide.');
+    await say('माइक बंद है। ऊपर ताले वाले निशान को दबाइए, फिर माइक का बटन चालू कीजिए। उसके बाद नीचे हरा बटन दबाइए।');
+    await new Promise((resolve) => { state.micRetryResolver = resolve; });
+    checkCancelled(state.token);
+  }
+}
+
 async function start() {
   if (state.running) return;
   state.running = true;
   state.finished = false;
   state.token = { cancelled: false };
+  state.stats = freshStats();
+  state.stats.startedAt = Date.now();
+  renderStats();
   try {
-    await say(LINES.hello);
-    let intent = null;
-    for (let i = 0; i < 2 && !intent; i++) {
-      await say(i === 0 ? LINES.intent : LINES.intentSimple);
-      const r = await hear();
-      if (r.status === 'ok') intent = detectIntent(r.alternatives[0].transcript);
-    }
-    if (intent === 'status') await runStatus();
-    else await runForm(); // default to filling the form
+    if (!(await ensureMic())) return endSession();
+    const flow = await chooseFlow();
+    if (flow === 'status') await runStatus();
+    else if (flow === 'decline') { await say(form.welcomeDecline); endSession(); }
+    else await runForm();
   } catch (err) {
     if (err instanceof Cancelled) return; // "Start over" was pressed
     log('note', `Unexpected error: ${err.message}`);
@@ -488,6 +673,7 @@ async function start() {
 function endSession() {
   state.running = false;
   if (!state.finished) setMode('idle');
+  renderStats();
 }
 
 function resetAll() {
@@ -495,12 +681,20 @@ function resetAll() {
   speech.cancel();
   if (state.typedResolver) state.typedResolver({ status: 'aborted' });
   if (state.tapResolver) state.tapResolver();
-  Object.assign(state, { running: false, finished: false, pauseRequested: false, answers: {}, flags: [], stepIndex: -1, tapResolver: null });
+  if (state.micRetryResolver) state.micRetryResolver();
+  showMicHelp(false);
+  Object.assign(state, {
+    running: false, finished: false, pauseRequested: false, answers: {}, flags: [], stepIndex: -1, skips: 0,
+    tapResolver: null, micRetryResolver: null, pendingTyped: null, stats: freshStats(),
+  });
+  document.body.classList.remove('celebrate');
+  document.getElementById('confetti').innerHTML = '';
   ui.log.innerHTML = '';
   ui.print.disabled = true;
   ui.share.disabled = true;
   renderFields();
   renderProgress();
+  renderStats();
   setMode('idle');
 }
 
@@ -527,13 +721,25 @@ ui.typeForm.addEventListener('submit', (e) => {
   const text = ui.typeInput.value.trim();
   if (!text) return;
   ui.typeInput.value = '';
-  if (state.typedResolver) state.typedResolver({ status: 'ok', alternatives: [{ transcript: text, confidence: 1 }] });
-  else if (!state.running) start();
+  log('typed', text); // always visible straight away
+  const answer = { status: 'ok', alternatives: [{ transcript: text, confidence: 1, typed: true }] };
+  if (state.typedResolver) state.typedResolver(answer);
+  else if (state.running) state.pendingTyped = text; // app still talking: use it at the next turn
+  else start();
 });
 
 ui.restart.addEventListener('click', resetAll);
 ui.print.addEventListener('click', () => window.print());
 ui.share.addEventListener('click', () => openWhatsApp(shareText(form, state.answers, state.flags)));
+document.getElementById('micRetry').addEventListener('click', () => {
+  if (state.micRetryResolver) { const r = state.micRetryResolver; state.micRetryResolver = null; r(); }
+});
+ui.dataBtn.addEventListener('click', () => {
+  const open = ui.dataCard.hasAttribute('hidden');
+  ui.dataCard.toggleAttribute('hidden', !open);
+  ui.dataBtn.setAttribute('aria-expanded', String(open));
+  renderStats();
+});
 
 const togglePanel = (open) => {
   document.body.classList.toggle('panel-open', open);
@@ -553,5 +759,6 @@ ui.panelClose.addEventListener('click', () => togglePanel(false));
   if (window.matchMedia('(min-width: 900px)').matches) togglePanel(true);
   renderFields();
   renderProgress();
+  renderStats();
   setMode('idle');
 })();

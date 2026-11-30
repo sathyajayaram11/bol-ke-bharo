@@ -20,6 +20,10 @@ Open **http://localhost:3000** in **Google Chrome** (desktop or Android), allow 
 - Hindi speech recognition works in **Chrome and Edge**. Firefox and Safari do not support it; the app shows a message and lets you type answers instead.
 - Speech recognition in Chrome needs an internet connection.
 
+**Without Docker** (any machine with Python 3): `cd public && python3 -m http.server 3000`, then open http://localhost:3000.
+
+**Microphone permission:** on the first tap, the app says a popup is coming and triggers the browser's own "Allow microphone" popup. If the mic was blocked earlier, it shows a picture guide (lock icon, mic switch, green retry button) with spoken instructions. A website cannot open phone settings directly; a future native Android app could.
+
 **Testing without a microphone:** the helper panel on the right has a text box. Type answers such as `हाँ`, `सुनीता देवी`, `बाईस`, `98765 43210`, `गोरखपुर`, `भादो में`, and the flow continues exactly as if spoken.
 
 Run the language tests (Node 18+):
@@ -42,10 +46,14 @@ Pregnant women aged 18 to 35 in rural UP and Bihar, using low-cost Android phone
 
 ## How it works: the voice flow
 
-The screen shows **one big button and nothing to read**. Colour and icon show the state: blue (app speaking), green pulse plus a beep (her turn), amber (thinking), grey (paused), WhatsApp green (done).
+The screen shows **one big button and nothing to read**. Colour and icon show the state: saffron (start / app speaking), green pulse plus a beep and a short vibration (her turn), amber (thinking), grey (paused), WhatsApp green (done). A different, softer sound means "please say that again".
 
-1. **Hello and choice.** "नया फॉर्म भरना है, या पहले भरे फॉर्म की जानकारी चाहिए?"
-2. **Consent.** Explains the Rs 5,000 benefit and asks to start.
+- A **pot (kalash) fills with water** as she answers, so she can feel progress without reading.
+- A **picture for each question** (👶 first child, 📱 mobile, 💳 Aadhaar, 🏠 village, 🏦 bank...) shows what is being asked.
+- **Happy ending:** full pot, a big tick, confetti and a short chime.
+
+1. **Short opening (about 15 seconds).** Explains the Rs 5,000 benefit, asks her to **keep the Aadhaar card, bank passbook and MCP card ready**, and tells her she can say "दोबारा" anytime.
+2. **One question to start:** "फॉर्म शुरू करें?" (or say "जानकारी" for the status check).
 3. **Eligibility.** First child? Government job? (Government employees are told politely they are not eligible.)
 4. **Details, one question at a time:** name, husband's name, age, mobile, Aadhaar, village, district, last period month, bank, account number, whether the account is linked to Aadhaar.
 5. **Every answer is read back** ("आपने कहा सुनीता देवी। सही है?").
@@ -64,9 +72,17 @@ The screen shows **one big button and nothing to read**. Colour and icon show th
 | Dialects | Bhojpuri and Awadhi words are mapped before understanding ("हमार नाम" → "मेरा नाम", "नाहीं" → no, "हव" → yes). |
 | Mixed language | "नौ आठ seven six…", "डबल नौ", pairs like "अट्ठानवे सत्तर", and Hindu calendar months ("भादो में") all work. |
 | Wrong number of digits | "मुझे नौ अंक सुनाई दिए। मोबाइल नंबर में दस अंक होते हैं।" |
+| Digits said with pauses | For numbers the app keeps listening through short pauses and joins the pieces, until she is quiet for 2.5 seconds or all digits have arrived. |
+| "मैं खुद भर लूंगा", "बाद में", "याद नहीं" | The field is left for the Anganwadi worker straight away, without asking again. |
+| Place or bank not in the list | After one miss, the app reads back what she said, saves it, and flags it for the worker. |
+| Typed answer (testing) while the app is talking | Kept and used at the next turn; shown in the conversation at once. |
 | Misheard three times | Marks the field for the Anganwadi worker and moves on. She is never stuck. |
 | Off-topic question | "पैसा कब आएगा?" gets a one-line answer, then the question is repeated. |
 | Commands at any time | "दोबारा" (repeat), "पीछे" (go back), "रुको" (pause). Tapping the button also pauses. |
+
+## Session data (for the worker and testing)
+
+The **📊 Data** button in the helper panel shows time taken, questions answered, retries, silences, corrections and fields left for the worker. It is never shown to the woman.
 
 ## What it depends on (and the fallback)
 
@@ -79,7 +95,7 @@ The screen shows **one big button and nothing to read**. Colour and icon show th
 
 ## Privacy
 
-- Nothing is stored. No database, no cookies, no local storage. Refreshing clears everything.
+- Nothing is stored. No database, no cookies, no local storage. Refreshing clears everything. The app says so out loud before asking for Aadhaar.
 - Aadhaar and account numbers are **masked** in the helper panel and the WhatsApp summary. Full numbers appear only on the printable form, generated on the device.
 - Known limit: browser speech recognition sends audio to the browser vendor's speech service. In production this moves to an Indian, government-approved engine.
 
