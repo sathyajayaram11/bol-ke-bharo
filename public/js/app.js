@@ -52,7 +52,7 @@ const ui = {
   typeInput: $('typeInput'), restart: $('restart'), print: $('print'), share: $('share'),
   panel: $('panel'), panelToggle: $('panelToggle'), panelClose: $('panelClose'),
   printForm: $('printForm'), engine: $('engine'),
-  potWater: $('potWater'), potWave: $('potWave'), qIcon: $('qIcon'), stats: $('stats'), dataBtn: $('dataBtn'), dataCard: $('dataCard'),
+  pot: $('pot'), potWater: $('potWater'), potWave: $('potWave'), qIcon: $('qIcon'), stats: $('stats'), dataBtn: $('dataBtn'), dataCard: $('dataCard'),
 };
 
 const MODES = ['idle', 'speaking', 'listening', 'thinking', 'paused', 'done'];
@@ -70,7 +70,7 @@ function setMode(mode) {
 function log(who, text) {
   const row = document.createElement('div');
   row.className = `msg msg-${who}`;
-  const label = { app: 'App', user: 'She said', typed: 'Typed', note: 'Note' }[who];
+  const label = { app: 'App', user: 'User said', typed: 'User typed', note: 'Note' }[who];
   row.innerHTML = `<b>${label}</b><span></span>`;
   row.querySelector('span').textContent = text;
   ui.log.appendChild(row);
@@ -88,6 +88,7 @@ function renderProgress() {
   ui.potWater.setAttribute('height', String(120 - y));
   ui.potWave.setAttribute('transform', `translate(0 ${y - 5})`);
   ui.potWave.style.opacity = level > 0 ? '1' : '0';
+  ui.pot.classList.toggle('show', state.finished || state.stats.answered > 0);
   const step = form.steps[state.stepIndex];
   ui.qIcon.textContent = state.finished ? '✅' : step && step.icon ? step.icon : '';
   ui.qIcon.classList.toggle('show', !!ui.qIcon.textContent);
@@ -95,7 +96,10 @@ function renderProgress() {
 
 function renderFields() {
   ui.fields.innerHTML = rows(form, state.answers, { forShare: true })
-    .map((r) => `<tr class="${r.filled ? 'filled' : ''} ${r.missing ? 'missing' : ''}"><th>${r.labelEn}</th><td>${r.filled ? escapeHtml(r.value) : '…'}</td></tr>`)
+    .map((r) => {
+      const mark = r.missing ? '<span class="mark warn" aria-label="left for worker">!</span>' : r.filled ? '<span class="mark ok" aria-label="answered">✓</span>' : '<span class="mark"></span>';
+      return `<tr class="${r.filled && !r.missing ? 'filled' : ''} ${r.missing ? 'missing' : ''}"><th>${mark}${r.labelEn}</th><td>${r.filled ? escapeHtml(r.value) : '…'}</td></tr>`;
+    })
     .join('');
   ui.flags.innerHTML = state.flags.map((f) => `<li>⚠ ${escapeHtml(f)}</li>`).join('');
 }
@@ -359,7 +363,7 @@ async function askStep(step) {
     if (cmd === 'pause') { state.pauseRequested = true; await pauseIfRequested(); prompt = step.prompt; continue; }
 
     // "I'll fill it myself", "later", "skip": move on at once, politely.
-    if (step.type !== 'yesno' && detectSkip(text)) return skipStep(step, 'she will give this later');
+    if (step.type !== 'yesno' && detectSkip(text)) return skipStep(step, 'user will give this later');
 
     // Off-topic question: answer briefly, then return to the question.
     const faq = step.type !== 'yesno' ? detectFaq(text) : null;
@@ -440,6 +444,7 @@ async function saveAnswer(step, value) {
   const outcome = step.onAnswer ? step.onAnswer(value, state.flags) : null;
   renderFields();
   renderStats();
+  renderProgress();
   if (outcome && outcome.say) await say(outcome.say);
   if (outcome && outcome.end) return { action: 'end', message: outcome.end };
   return { action: 'next' };
@@ -728,7 +733,12 @@ ui.typeForm.addEventListener('submit', (e) => {
   else start();
 });
 
-ui.restart.addEventListener('click', resetAll);
+// Ask before wiping a form in progress, in case the button was tapped by mistake.
+ui.restart.addEventListener('click', () => {
+  const hasProgress = state.running || state.finished || Object.keys(state.answers).length > 0;
+  if (hasProgress && !window.confirm('Start over? All answers in this form will be cleared.\n\nफिर से शुरू करें? इस फॉर्म के सारे जवाब मिट जाएंगे।')) return;
+  resetAll();
+});
 ui.print.addEventListener('click', () => window.print());
 ui.share.addEventListener('click', () => openWhatsApp(shareText(form, state.answers, state.flags)));
 document.getElementById('micRetry').addEventListener('click', () => {
