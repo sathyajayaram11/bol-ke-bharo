@@ -14,7 +14,7 @@
     <!-- The woman's screen: one button, no text to read. -->
     <section class="phone" aria-label="Voice form">
       <!-- Progress: a pot (kalash) that fills with water as she answers. -->
-      <div class="pot" aria-hidden="true">
+      <div class="pot" id="pot" aria-hidden="true">
         <svg viewBox="0 0 120 120">
           <defs>
             <clipPath id="potShape">
@@ -73,7 +73,7 @@
       </section>
 
       <section class="card">
-        <h2>Form <span class="hint">(fills as she speaks)</span></h2>
+        <h2>Form <span class="hint">(fills as the user speaks)</span></h2>
         <table id="fields" class="fields"></table>
         <ul id="flags" class="flags"></ul>
       </section>
@@ -86,7 +86,7 @@
       </section>
 
       <section class="card" id="dataCard" hidden>
-        <h2>Session data <span class="hint">(for the worker and testing, not shown to her)</span></h2>
+        <h2>Session data <span class="hint">(for the worker and testing, not shown to the user)</span></h2>
         <table id="stats" class="fields stats"></table>
       </section>
 
